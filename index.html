@@ -758,7 +758,8 @@
   CATS.forEach(function (c) { catOf[c.id] = c; });
   /* app page -> its live sample on the "Try the apps" slide */
   var DEMO_OF = { "apps/online/onlinefinancials.html": "ledger", "apps/online/onlinebudget.html": "budget", "apps/online/onlinejob.html": "jobs",
-    "apps/online/onlinejournal.html": "journal", "apps/online/onlinelearn.html": "quiz", "apps/online/onlineinventory.html": "inventory" };
+    "apps/online/onlinejournal.html": "journal", "apps/online/onlinelearn.html": "quiz", "apps/online/onlineinventory.html": "inventory",
+    "websites/eco/index.html": "market", "repair.html": "repair", "websites/kh/index.html": "shopping" };
   var APPS = RAW.map(function (r) { return { cat: r[0], icon: r[1], title: r[2], desc: r[3], path: r[4], mock: r[5], img: r[6] ? ROOT + r[6] : "", demo: DEMO_OF[r[4]] || "" }; });
 
   /* ================= CSS-mock "screenshots" ================= */
@@ -1393,6 +1394,135 @@
             .catch(function () { D.more = false; }).then(function () { st.busy = false; if (seq === saSeq) saDraw(true); });
           return "keep";
         }
+        return false;
+      }
+    },
+
+    /* ---- Market watch ---- */
+    market: {
+      icon: "💹", name: "Market Watch", c: "#38bdf8",
+      init: function () { return { k: "", sel: "" }; },
+      load: function () {
+        return saGet("marketPrices").then(function (d) {
+          d = d || {};
+          var q = d.q || {}, list = Object.keys(q).sort().map(function (s) {
+            var x = q[s] || {};
+            return { s: s, n: x.n || s, k: x.k || "stock", p: +x.p || 0, ch: +x.ch || 0, prev: +x.prev || 0, hist: arr(x.hist).map(Number).filter(isFinite) };
+          });
+          return { list: list, at: +d.updatedAt || 0 };
+        });
+      },
+      spark: function (h, w, ht, up) {
+        if (h.length < 2) return "";
+        var lo = Math.min.apply(null, h), hi = Math.max.apply(null, h), r = hi - lo || 1;
+        var pts = h.map(function (v, i) { return (i / (h.length - 1) * w).toFixed(1) + "," + (ht - 2 - (v - lo) / r * (ht - 4)).toFixed(1); }).join(" ");
+        return '<svg viewBox="0 0 ' + w + " " + ht + '" preserveAspectRatio="none" style="width:100%;height:100%;display:block"><polyline points="' + pts + '" fill="none" stroke="' + (up ? "#34d399" : "#fb7185") + '" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>';
+      },
+      view: function (D, st) {
+        var me = this, x, h;
+        if (!D.list.length) return '<div class="sa-msg">No sample prices right now.</div>';
+        if (st.sel && (x = D.list.filter(function (i) { return i.s === st.sel; })[0])) {
+          var lo = Math.min.apply(null, x.hist), hi = Math.max.apply(null, x.hist);
+          return '<button class="sa-btn" data-a="back">← All symbols</button><div class="sa-art"><h3>' + esc(x.s) + " · " + esc(x.n) + "</h3></div>" +
+            '<div class="sa-tiles"><div><span>Price</span><b>' + usd(x.p) + '</b></div><div><span>Change</span><b class="' + (x.ch < 0 ? "neg" : "pos") + '">' + (x.ch > 0 ? "+" : "") + x.ch.toFixed(2) + "%</b></div>" +
+            (x.prev ? "<div><span>Previous close</span><b>" + usd(x.prev) + "</b></div>" : "") + "</div>" +
+            '<div class="sa-h">Recent trend <small>' + x.hist.length + ' points</small></div><div style="height:130px;border:1px solid var(--border);border-radius:11px;padding:8px;background:rgba(255,255,255,0.03)">' + me.spark(x.hist, 300, 110, x.ch >= 0) + "</div>" +
+            (x.hist.length ? '<div class="sa-kv" style="margin-top:10px"><span>Low</span><b>' + usd(lo) + "</b><span>High</span><b>" + usd(hi) + "</b></div>" : "");
+        }
+        var kinds = {}; D.list.forEach(function (i) { kinds[i.k] = 1; });
+        h = '<div class="sa-step"><button class="sa-btn' + (st.k ? "" : " sel") + '" data-a="k" data-v="">All</button>' + Object.keys(kinds).sort().map(function (k) { return '<button class="sa-btn' + (st.k === k ? " sel" : "") + '" data-a="k" data-v="' + esc(k) + '">' + esc(k.charAt(0).toUpperCase() + k.slice(1)) + "</button>"; }).join("") + "</div>" +
+          '<div class="sa-h">Watchlist <small>' + (D.at ? "as of " + esc(when(D.at)) + " · " : "") + "tap a row</small></div>";
+        D.list.forEach(function (i) {
+          if (st.k && i.k !== st.k) return;
+          h += '<button class="sa-item" data-a="sym" data-v="' + esc(i.s) + '" style="display:grid;grid-template-columns:3.6em 1fr 56px 5.8em;gap:8px;align-items:center"><b>' + esc(i.s) + '</b><small style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(i.n) +
+            '</small><span style="height:26px;display:block">' + me.spark(i.hist, 56, 26, i.ch >= 0) + '</span><span style="text-align:right;font-variant-numeric:tabular-nums"><b>' + usd(i.p) + '</b><small class="' + (i.ch < 0 ? "neg" : "pos") + '">' + (i.ch > 0 ? "+" : "") + i.ch.toFixed(2) + "%</small></span></button>";
+        });
+        return h;
+      },
+      on: function (a, v, st) {
+        if (a === "sym") { st.sel = v; st.y = $("sa-body").scrollTop; return; }
+        if (a === "back") { st.sel = ""; setTimeout(function () { $("sa-body").scrollTop = st.y || 0; }, 0); return; }
+        if (a === "k") { st.k = v; return; }
+        return false;
+      }
+    },
+
+    /* ---- Repair price lookup ---- */
+    repair: {
+      icon: "🛠️", name: "Repair Prices", c: "#fb923c",
+      init: function () { return { brand: "", dev: "", pick: {} }; },
+      load: function () {
+        return saGet("devices").then(function (d) {
+          d = d || {};
+          var brands = Object.keys(d).sort(function (a, b) { return (a === "Other") - (b === "Other") || a.localeCompare(b); });
+          var out = {};
+          brands.forEach(function (b) {
+            out[b] = Object.keys(d[b] || {}).sort(function (x, y) { return x.localeCompare(y, undefined, { numeric: true }); }).map(function (n) {
+              return { name: n, repairs: arr((d[b][n] || {}).repairs).filter(function (r) { return r && r.name; }).map(function (r) { return { name: String(r.name), price: +r.price || 0 }; }) };
+            });
+          });
+          return { brands: brands, dev: out };
+        });
+      },
+      view: function (D, st) {
+        if (!D.brands.length) return '<div class="sa-msg">No sample price list right now.</div>';
+        if (!st.brand) st.brand = D.brands[0];
+        var list = D.dev[st.brand] || [], h, x = list[+st.dev];
+        if (st.dev !== "" && x) {
+          var tot = 0, n = 0;
+          h = '<button class="sa-btn" data-a="back">← All ' + esc(st.brand) + ' devices</button><div class="sa-art"><h3>' + esc(x.name) + '</h3></div><div class="sa-h">Repairs <small>tap the ones you need</small></div>';
+          x.repairs.forEach(function (r, i) {
+            var on = !!st.pick[i]; if (on) { tot += r.price; n++; }
+            h += '<button class="sa-item' + (on ? " sel" : "") + '" data-a="rep" data-v="' + i + '" style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span>' + (on ? "☑ " : "☐ ") + esc(r.name) + "</span><b>" + usd(r.price) + "</b></button>";
+          });
+          return h + '<div class="sa-tiles"><div><span>Estimate · ' + n + " picked</span><b>" + usd(tot) + "</b></div></div>";
+        }
+        h = '<div class="sa-step">' + D.brands.map(function (b) { return '<button class="sa-btn' + (b === st.brand ? " sel" : "") + '" data-a="brand" data-v="' + esc(b) + '">' + esc(b) + " " + D.dev[b].length + "</button>"; }).join("") + '</div><div class="sa-h">Pick a device <small>' + list.length + " models</small></div>";
+        list.forEach(function (d, i) {
+          var lo = d.repairs.length ? Math.min.apply(null, d.repairs.map(function (r) { return r.price; })) : 0;
+          h += '<button class="sa-item" data-a="dev" data-v="' + i + '" style="display:flex;justify-content:space-between;gap:10px;align-items:center"><b>' + esc(d.name) + '</b><small style="white-space:nowrap">' + d.repairs.length + (d.repairs.length === 1 ? " repair" : " repairs") + (lo ? " · from " + usd0(lo) : "") + "</small></button>";
+        });
+        return h;
+      },
+      on: function (a, v, st) {
+        if (a === "brand") { st.brand = v; st.dev = ""; return; }
+        if (a === "dev") { st.dev = v; st.pick = {}; return; }
+        if (a === "back") { st.dev = ""; return; }
+        if (a === "rep") { st.pick[v] = !st.pick[v]; return "keep"; }
+        return false;
+      }
+    },
+
+    /* ---- Household shopping list ---- */
+    shopping: {
+      icon: "🛒", name: "Shopping List", c: "#f472b6",
+      init: function () { return { store: "", got: {} }; },
+      load: function () {
+        return saGet("home/household/staples").then(function (d) {
+          d = d || {};
+          /* only the list fields are kept (name, amount, price, store) */
+          var list = Object.keys(d).map(function (k) { var x = d[k] || {}; return { id: k, name: x.name || "", qty: x.qty || "", price: +x.price || 0, store: x.store || "Anywhere" }; }).filter(function (x) { return x.name; });
+          list.sort(function (a, b) { return a.store.localeCompare(b.store) || a.name.localeCompare(b.name); });
+          return { list: list };
+        });
+      },
+      view: function (D, st) {
+        if (!D.list.length) return '<div class="sa-msg">No sample list right now.</div>';
+        var stores = {}; D.list.forEach(function (i) { stores[i.store] = (stores[i.store] || 0) + 1; });
+        var list = D.list.filter(function (i) { return !st.store || i.store === st.store; }), tot = 0, cart = 0, n = 0;
+        list.forEach(function (i) { tot += i.price; if (st.got[i.id]) { cart += i.price; n++; } });
+        var h = '<div class="sa-step"><button class="sa-btn' + (st.store ? "" : " sel") + '" data-a="store" data-v="">All ' + D.list.length + "</button>" + Object.keys(stores).sort().map(function (s) { return '<button class="sa-btn' + (st.store === s ? " sel" : "") + '" data-a="store" data-v="' + esc(s) + '">' + esc(s) + " " + stores[s] + "</button>"; }).join("") + "</div>" +
+          '<div class="sa-tiles"><div><span>On the list</span><b>' + usd(tot) + "</b></div><div><span>In the cart · " + n + " of " + list.length + '</span><b class="pos">' + usd(cart) + "</b></div></div>" +
+          '<div class="sa-h">Staples <small>tap to tick one off</small></div>';
+        list.forEach(function (i) {
+          var on = !!st.got[i.id];
+          h += '<button class="sa-item' + (on ? " sel" : "") + '" data-a="got" data-v="' + esc(i.id) + '" style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span><b' + (on ? ' style="text-decoration:line-through;opacity:0.6"' : "") + ">" + (on ? "☑ " : "☐ ") + esc(i.name) + "</b><small>" + esc(i.qty) + (st.store ? "" : " · " + esc(i.store)) + "</small></span><b>" + (i.price ? usd(i.price) : "") + "</b></button>";
+        });
+        return h;
+      },
+      on: function (a, v, st) {
+        if (a === "store") { st.store = v; return; }
+        if (a === "got") { st.got[v] = !st.got[v]; return "keep"; }
         return false;
       }
     }
