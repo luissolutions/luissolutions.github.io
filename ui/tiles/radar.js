@@ -1,4 +1,4 @@
-// tiles/radar.js - the RADAR door (L 2026-10-04 "continue with what remains"): the LS copies of the Telaid radar pages
+﻿// tiles/radar.js - the RADAR door (L 2026-10-04 "continue with what remains"): the LS copies of the Telaid radar pages
 // (apps/telaid - radar-tools / floorplan (was radar-map) / sensor-lookup / radar-dashboard, the ones that read + write the Sensors device list)
 // had no way in from the board. A picked job shows its project's Sensors progress (off the meta-owner, the same rows Details
 // shows) and the four pages open with that job's task; ⤢ = the radar map for it. Relative URLs: the pages ride along with the
@@ -6,7 +6,7 @@
 import { loadJobs, metaOwnerOf, sensorRows, sensorsListOf } from "../../core/jobs.js";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 // ONE instance (L 2026-10-05): the Telaid apps live in the SES repo - same site on luissolutions.us, the published SES site elsewhere
-const APP = location.hostname === "luissolutions.us" ? location.origin + "/apps/telaid/" : "https://smartelectronicssolutions.github.io/apps/telaid/";
+const APP = location.hostname === "luissolutions.us" ? location.origin + "/apps/telaid/" : "https://luissolutions.us/apps/telaid/";
 let lastOwner = "", lastFor = "";   // the meta-owner of the last job drawn, and the pick it was drawn for - ⤢ opens the map on it
 const withTask = (page, id) => APP + page + (id ? "?task=" + encodeURIComponent(id) : "");
 
