@@ -10,7 +10,8 @@
 <link rel="icon" type="image/png" sizes="64x64" href="assets/icon-64.png">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png">
 <!-- 3D HOMEPAGE (L 2026-12-28). The house address is NOT in this file: it is read from share/vrrooms/main after sign-in, and the
-     database only answers approved accounts. The old front page is showcase.html. Everything stays inline on purpose (no file splits). -->
+     database only answers approved accounts. No account, or an account that is not approved = showcase.html;
+     ?signin=1 (the Sign in button there) shows the sign-in card. Everything stays inline on purpose (no file splits). -->
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
@@ -136,6 +137,8 @@ const app = initializeApp({
 const auth = getAuth(app), db = getDatabase(app);
 const $ = (id) => document.getElementById(id);
 const CACHE = "ls-home-room";
+const ASKED = new URLSearchParams(location.search).has("signin");   // came to sign in: stay on the card, never bounce
+const toShowcase = () => { gate("Opening the Showcase…"); location.replace("showcase.html" + location.hash); };
 
 // ------------------------------------------------------------------ pages a screen can open
 const S = "https://luissolutions.us/";
@@ -215,7 +218,7 @@ $("retry").onclick = () => enter(user);
 onAuthStateChanged(auth, (u) => {
   if (u && !u.emailVerified && !u.isAnonymous && $("login-go").disabled) return;   // the form is about to send this one back out
   const was = user; user = u;
-  if (!u || u.isAnonymous) { if (was && world) return location.reload(); run++; return gate("Sign in to enter.", { login: true, msg: $("gate-msg").textContent }); }
+  if (!u || u.isAnonymous) { if (was && world) return location.reload(); run++; if (!ASKED) return toShowcase(); return gate("Sign in to enter.", { login: true, msg: $("gate-msg").textContent }); }
   if (world && was && was.uid !== u.uid) return location.reload();
   if (!world) enter(u);
 });
@@ -229,6 +232,7 @@ async function enter(u) {
   catch (e) {
     if (mine !== run) return;
     const denied = /permission/i.test(e.code || e.message || "");
+    if (denied && !ASKED) return toShowcase();
     return gate(denied ? "This account is not approved for the house yet. Ask Luis." : "The house could not be reached.", { out: true, retry: !denied });
   }
   if (mine !== run) return;
@@ -243,6 +247,7 @@ async function enter(u) {
     $("gate-text").textContent = "Putting the room together…";
     world = await buildWorld(bytes, saved);
     $("gate").hidden = true;
+    if (ASKED) history.replaceState(null, "", location.pathname + location.hash);   // so signing out lands on the Showcase
   } catch (e) {
     console.error(e);
     if (mine !== run) return;
