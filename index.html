@@ -56,6 +56,9 @@
   #pad i { position:absolute; left:36px; top:36px; width:40px; height:40px; border-radius:50%; background:rgba(255,255,255,.55); }
   @media (pointer:coarse) { #pad { display:block; } #hint { bottom:calc(144px + env(safe-area-inset-bottom)); } }
 
+  #dot { position:fixed; z-index:8; left:50%; top:50%; width:8px; height:8px; margin:-4px 0 0 -4px; border-radius:50%; background:#fff; box-shadow:0 0 0 2px rgba(0,0,0,.45); pointer-events:none; }
+  .padat { outline:3px solid var(--rose) !important; outline-offset:2px; }
+
   #win { position:fixed; inset:0; z-index:20; display:flex; flex-direction:column; background:rgba(6,5,9,.78); padding:max(8px,env(safe-area-inset-top)) 8px 8px; }
   #win header, #edit header { display:flex; align-items:center; gap:8px; background:var(--card); border:1px solid var(--line); border-radius:12px 12px 0 0; padding:4px 5px 4px 10px; }
   #win header b, #edit header b { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -109,6 +112,7 @@
 </nav>
 <div id="pad" hidden><i></i></div>
 <div id="hint" hidden></div>
+<div id="dot" hidden></div>
 
 <section id="win" hidden role="dialog" aria-modal="true" aria-labelledby="win-title">
   <header><b id="win-title"></b><a class="btn" id="win-tab" target="_blank" rel="noopener">Open in tab</a><button class="btn" id="win-close">Close</button></header>
@@ -475,10 +479,13 @@ async function buildWorld(bytes, saved) {
   cv.onpointerup = (e) => {
     if (!drag || drag.id !== e.pointerId) return;
     const tap = drag.far <= 8; drag = null; if (!tap) return;
-    const h = aim(e); if (!h) return;
+    press(aim(e));
+  };
+  function press(h) {
+    if (!h) return;
     if (h.object.userData.screen) return flyTo(h.object.userData.screen);
     const d = ownerDoor(h.object); if (d && h.distance < 4) d.userData.to = Math.abs(d.userData.to) > .5 ? 0 : d.userData.open;
-  };
+  }
 
   // ---- the page behind a screen
   let glide = null;
@@ -488,7 +495,7 @@ async function buildWorld(bytes, saved) {
     glide = { from: camera.position.clone(), q0: camera.quaternion.clone(), to: cam.position, q1: cam.quaternion, t: 0, done: () => openPage(s) };
     $("hint").hidden = true; keys.clear();
   }
-  function openPage(s) { const t = target(s); $("win-title").textContent = t.title; $("win-tab").href = t.url; $("win-frame").src = t.url; $("win").hidden = false; $("win-close").focus(); }
+  function openPage(s) { const t = target(s); $("win-title").textContent = t.title + (gp.live ? (OWNPAD.test(t.url) ? " · hold B to close" : " · B closes") : ""); $("win-tab").href = t.url; $("win-frame").src = t.url; $("win").hidden = false; $("win-close").focus(); }
   function closePage() { $("win").hidden = true; $("win-frame").src = "about:blank"; glide = null; cv.style.cursor = "grab"; }
   $("win-close").onclick = closePage;
 
@@ -529,13 +536,94 @@ async function buildWorld(bytes, saved) {
     $("edit-save").disabled = false;
   };
 
+  // ---- controller (L 2026-12-29), same idea as Online VR and Loadout: left stick or D-pad walk, right stick look, L3/R3 run, A or X use what the
+  //      dot is on, B back, LB/RB previous/next screen, Y light, Select = Screens panel, Start = the buttons on top
+  const gp = { live: false, x: 0, y: 0, run: false, was: [], menu: false, el: null, dir: "", next: 0, look: 0, bDown: 0, tip: 0, scr: -1 };
+  const OWNPAD = /\/websites\/loadout\/|\/onlinevr\.html|^https:\/\/roms\./;   // these pages use the controller themselves: there B must be held to leave
+  const mark = (el) => { gp.el?.classList.remove("padat"); gp.el = el || null; if (el) { el.classList.add("padat"); el.scrollIntoView({ block: "nearest", inline: "nearest" }); } };
+  const menuOff = () => { gp.menu = false; mark(null); };
+  const padShow = (on) => { gp.live = on; pad.hidden = on; $("dot").hidden = !on || !!glide || !$("edit").hidden; if (!on) { gp.x = gp.y = 0; gp.run = false; menuOff(); $("hint").hidden = true; } };
+  addEventListener("pointerdown", () => { if (gp.live) padShow(false); }, true);   // a finger or the mouse takes over
+  function nextScreen(step) {
+    if (!screens.length) return;
+    for (let i = 0; i < screens.length; i++) { gp.scr = gp.scr < 0 ? (step > 0 ? 0 : screens.length - 1) : (gp.scr + step + screens.length) % screens.length; if (standAt(screens[gp.scr])) return; }
+  }
+  function scrollPage(amount) {   // only pages of this site can be scrolled from here
+    try {
+      const w = $("win-frame").contentWindow, d = w.document; let el = d.elementFromPoint(w.innerWidth / 2, w.innerHeight / 2);
+      for (; el && el !== d.body && el !== d.documentElement; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(w.getComputedStyle(el).overflowY)) break;
+      (el && el !== d.body && el !== d.documentElement ? el : d.scrollingElement).scrollBy({ top: amount, behavior: "instant" });
+    } catch {}
+  }
+  function padPoll(now, dt) {
+    let g = null; try { g = [...(navigator.getGamepads?.() || [])].find((p) => p && p.connected && p.axes.length >= 2) || null; } catch {}
+    if (!g) { if (gp.live) padShow(false); gp.was = []; return; }
+    const down = (i) => !!g.buttons[i]?.pressed, dz = (v = 0) => (Math.abs(v) > .18 ? (v - Math.sign(v) * .18) / .82 : 0);
+    const hit1 = {}; for (const [n, i] of [["a", 0], ["b", 1], ["x", 2], ["y", 3], ["lb", 4], ["rb", 5], ["sel", 8], ["st", 9]]) { hit1[n] = down(i) && !gp.was[i]; gp.was[i] = down(i); }
+    const cx = (down(15) ? 1 : 0) - (down(14) ? 1 : 0), cy = (down(13) ? 1 : 0) - (down(12) ? 1 : 0);
+    const lx = cx || dz(g.axes[0]), ly = cy || dz(g.axes[1]), rx = dz(g.axes[2]), ry = dz(g.axes[3]);
+    if (!gp.live) { if (!(lx || ly || rx || ry || Object.values(hit1).some(Boolean))) return; padShow(true); if (!gp.tip) gp.tip = now + 7000; }
+    gp.x = gp.y = 0; gp.run = false;
+
+    if (!$("win").hidden) {   // a page is open
+      const own = OWNPAD.test($("win-tab").href);
+      if (hit1.b) gp.bDown = now;
+      if (gp.bDown && (own ? down(1) && now - gp.bDown > 900 : true)) { gp.bDown = 0; closePage(); return; }
+      if (!down(1)) gp.bDown = 0;
+      if (!own && (ly || ry)) scrollPage((ly || ry) * 1100 * dt);
+      return;
+    }
+    gp.bDown = 0;
+    $("dot").hidden = !!glide || !$("edit").hidden;
+    if (glide) return;
+
+    const editing = !$("edit").hidden;
+    if (editing || gp.menu) {
+      const list = editing ? [$("edit-close"), ...$("edit-rows").querySelectorAll("select,input:not([hidden])"), $("edit-save")] : [...$("hud").querySelectorAll("button,a")];
+      if (!list.includes(gp.el)) mark(list[editing ? 1 : 0] || list[0]);
+      const dir = Math.max(Math.abs(lx), Math.abs(ly)) < .45 ? "" : Math.abs(lx) > Math.abs(ly) ? (lx > 0 ? "right" : "left") : ly > 0 ? "down" : "up";
+      if (!dir) gp.dir = "";
+      else if (dir !== gp.dir || now > gp.next) {
+        gp.next = now + (dir === gp.dir ? 140 : 400); gp.dir = dir;
+        const step = dir === "right" || dir === "down" ? 1 : -1;
+        if (editing && gp.el.tagName === "SELECT" && (dir === "left" || dir === "right")) { gp.el.selectedIndex = (gp.el.selectedIndex + step + gp.el.length) % gp.el.length; gp.el.onchange(); }
+        else mark(list[(list.indexOf(gp.el) + step + list.length) % list.length]);
+      }
+      if (hit1.b || (hit1.st && gp.menu) || (hit1.sel && editing)) { $("edit").hidden = true; menuOff(); return; }
+      if (hit1.a || hit1.x) {
+        const el = gp.el;
+        if (el.tagName === "SELECT") { el.selectedIndex = (el.selectedIndex + 1) % el.length; el.onchange(); }
+        else if (el.tagName === "INPUT") el.focus();
+        else if (el.tagName === "A") location.assign(el.href);   // a new tab needs a real tap
+        else { el.click(); if (el.id !== "light" && el.id !== "edit-save") menuOff(); }
+      }
+      return;
+    }
+
+    if (hit1.st) { gp.menu = true; $("hint").hidden = true; return; }
+    if (hit1.sel) { $("hint").hidden = true; openEditor(); return; }
+    if (hit1.y) $("light").click();
+    if (hit1.lb || hit1.rb) nextScreen(hit1.rb ? 1 : -1);
+    gp.x = lx; gp.y = ly; gp.run = down(10) || down(11);
+    me.yaw -= rx * 1.9 * dt; me.pitch = Math.max(-1.4, Math.min(1.4, me.pitch - ry * 1.3 * dt));
+    const use = hit1.a || hit1.x;
+    if (use || now - gp.look > 90) {   // what the dot is on
+      gp.look = now; camera.position.set(me.x, me.y, me.z); camera.rotation.set(me.pitch, me.yaw, 0); camera.updateMatrixWorld();
+      const h = aim({ clientX: innerWidth / 2, clientY: innerHeight / 2 }), s = h && h.object.userData.screen, door = h && !s && h.distance < 4 && ownerDoor(h.object);
+      const text = s ? `${s.name}: ${target(s).title} · A opens it` : door ? "Door · A" : now < gp.tip ? "Left stick walk · Right stick look · A open · B back · LB/RB next screen · Start menu" : "";
+      $("hint").textContent = text; $("hint").hidden = !text;
+      if (s) gp.scr = screens.indexOf(s);
+      if (use) press(h);
+    }
+  }
+
   // ---- every frame
   let last = performance.now();
   function walk(dt) {
     const on = (...c) => c.some((k) => keys.has(k)), turn = (on("ArrowLeft", "KeyQ") ? 1 : 0) - (on("ArrowRight", "KeyE") ? 1 : 0);
     me.yaw += turn * 1.7 * dt;
-    let f = (on("KeyW", "ArrowUp") ? 1 : 0) - (on("KeyS", "ArrowDown") ? 1 : 0) - stick.y, r = (on("KeyD") ? 1 : 0) - (on("KeyA") ? 1 : 0) + stick.x;
-    const l = Math.max(1, Math.hypot(f, r)), sp = 1.8 * (on("ShiftLeft", "ShiftRight") ? 2 : 1); f *= sp / l; r *= sp / l;
+    let f = (on("KeyW", "ArrowUp") ? 1 : 0) - (on("KeyS", "ArrowDown") ? 1 : 0) - stick.y - gp.y, r = (on("KeyD") ? 1 : 0) - (on("KeyA") ? 1 : 0) + stick.x + gp.x;
+    const l = Math.max(1, Math.hypot(f, r)), sp = 1.8 * (on("ShiftLeft", "ShiftRight") || gp.run ? 2 : 1); f *= sp / l; r *= sp / l;
     const sn = Math.sin(me.yaw), cs = Math.cos(me.yaw), k = 1 - Math.exp(-10 * dt);
     vel.x += (-sn * f + cs * r - vel.x) * k; vel.z += (-cs * f - sn * r - vel.z) * k;
     const v = Math.hypot(vel.x, vel.z);
@@ -554,6 +642,7 @@ async function buildWorld(bytes, saved) {
   }
   function frame(now) {
     const dt = Math.min(.1, (now - last) / 1000); last = now;
+    padPoll(now, dt);
     if (!$("win").hidden) return;                       // a page is open: the house rests
     for (const d of doors) if (Math.abs(d.rotation.y - d.userData.to) > .001) { d.rotation.y += (d.userData.to - d.rotation.y) * (1 - Math.exp(-7 * dt)); d.updateMatrixWorld(true); }
     if (glide) {
